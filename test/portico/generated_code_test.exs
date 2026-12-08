@@ -374,6 +374,48 @@ defmodule Portico.GeneratedCodeTest do
       end
     end
 
+    # The first request gets a 302 to another host, which answers 200
+    defp redirect_client(root, client_opts) do
+      adapter = fn request ->
+        send(self(), {:sent, request.url.host})
+
+        if request.url.host == "api.test" do
+          location = [{"location", "http://other.test/things"}]
+          {request, Req.Response.new(status: 302, headers: location)}
+        else
+          {request, Req.Response.new(status: 200, body: "followed")}
+        end
+      end
+
+      opts = [base_url: "https://api.test", adapter: adapter, retry: false] ++ client_opts
+      Module.concat(root, Client).new(opts)
+    end
+
+    test "a redirect as an HTTPError with its location instead of following it", %{root: root} do
+      client = redirect_client(root, [])
+
+      assert {:error, %{status: 302, headers: headers}} =
+               Module.concat(root, Things).get_things(client)
+
+      assert headers["location"] == ["http://other.test/things"]
+      assert_received {:sent, "api.test"}
+      refute_received {:sent, "other.test"}
+    end
+
+    test "the redirect target's response with redirect: true in options or app config", %{
+      root: root
+    } do
+      client = redirect_client(root, redirect: true)
+      assert Module.concat(root, Things).get_things(client) == {:ok, "followed"}
+
+      key = root |> inspect() |> Portico.Helpers.module_to_config_key() |> String.to_atom()
+      Application.put_env(:portico, key, redirect: true)
+      on_exit(fn -> Application.delete_env(:portico, key) end)
+
+      client = redirect_client(root, [])
+      assert Module.concat(root, Things).get_things(client) == {:ok, "followed"}
+    end
+
     test "the whole response from a client with a default base URL", %{dir: dir} do
       root =
         generate!(Path.join(dir, "default"), %{"/things" => %{"get" => op()}},
