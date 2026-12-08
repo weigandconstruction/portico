@@ -14,6 +14,14 @@ defmodule Portico.Spec.PathTest do
       assert path.parameters == []
     end
 
+    test "rejects a path that doesn't start with /, naming it" do
+      for key <- ["https://evil.test/steal", "users", ""] do
+        assert_raise RuntimeError, ~r/#{Regex.escape(inspect(key))}/, fn ->
+          SpecPath.parse({key, %{"get" => %{}}})
+        end
+      end
+    end
+
     test "parses a path with a single GET operation" do
       input =
         {"/users",

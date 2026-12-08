@@ -37,7 +37,11 @@ defmodule Portico.Spec do
     %__MODULE__{
       version: json["openapi"],
       info: json["info"],
-      paths: Enum.map(json["paths"], &Portico.Spec.Path.parse/1),
+      # The Paths Object allows x- extension keys alongside the paths
+      paths:
+        json["paths"]
+        |> Enum.reject(&match?({"x-" <> _, _}, &1))
+        |> Enum.map(&Portico.Spec.Path.parse/1),
       servers: json["servers"],
       components: json["components"],
       security: json["security"],

@@ -158,6 +158,19 @@ defmodule Portico.SpecTest do
       assert length(user_id_path.parameters) == 1
     end
 
+    test "skips x- extension keys in paths" do
+      json = %{
+        "openapi" => "3.0.0",
+        "paths" => %{
+          "/users" => %{"get" => %{"summary" => "List users"}},
+          "x-internal" => %{"get" => %{"summary" => "Not a path"}},
+          "x-note" => "not a path item"
+        }
+      }
+
+      assert [%Portico.Spec.Path{path: "/users"}] = Spec.parse(json).paths
+    end
+
     test "normalizes parameter names with special characters" do
       json = %{
         "openapi" => "3.0.0",

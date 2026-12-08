@@ -29,7 +29,7 @@ defmodule Portico.Spec.Path do
   and returns a `Portico.Spec.Path` struct.
   """
   @spec parse({String.t(), map()}) :: t()
-  def parse({path, body}) do
+  def parse({"/" <> _ = path, body}) do
     parameters = body["parameters"] || []
 
     %__MODULE__{
@@ -37,6 +37,12 @@ defmodule Portico.Spec.Path do
       operations: parse_operations(body),
       parameters: Enum.map(parameters, &Portico.Spec.Parameter.parse/1)
     }
+  end
+
+  # Req ignores the client's base_url for a URL with a scheme, so a path like
+  # "https://other.host/x" would send the client's credentials to that host
+  def parse({path, _body}) do
+    raise "Path #{inspect(path)} in the spec must start with /"
   end
 
   defp valid_methods do
