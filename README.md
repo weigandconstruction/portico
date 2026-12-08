@@ -59,11 +59,15 @@ Add `portico` to your list of dependencies in `mix.exs`. Generated clients use
 ```elixir
 def deps do
   [
-    {:portico, github: "weigandconstruction/portico", only: :dev},
+    {:portico, github: "weigandconstruction/portico", only: :dev, runtime: false},
     {:req, "~> 0.6.1 or ~> 0.7.2"}
   ]
 end
 ```
+
+Clients are generated through mix tasks and the generated code doesn't call
+Portico, so `runtime: false` keeps it and its YAML parser out of releases, and
+they aren't started with your app.
 
 Then run:
 
