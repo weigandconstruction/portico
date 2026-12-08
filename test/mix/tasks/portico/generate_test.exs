@@ -691,6 +691,39 @@ defmodule Mix.Tasks.Portico.GenerateTest do
       end)
     end
 
+    test "warns about a config base URL that isn't https, but still uses it", %{
+      temp_dir: temp_dir,
+      spec_file: spec_file
+    } do
+      config_file = Path.join(temp_dir, "config.json")
+
+      for {url, warns?} <- [{"http://api.test.com", true}, {"https://api.test.com", false}] do
+        File.write!(
+          config_file,
+          Jason.encode!(%{
+            "spec_info" => %{"source" => spec_file, "module" => "TestAPI"},
+            "base_url" => url,
+            "tags" => ["user-management"]
+          })
+        )
+
+        stderr =
+          capture_io(:stderr, fn ->
+            File.cd!(temp_dir, fn ->
+              capture_io(fn ->
+                Mix.Tasks.Portico.Generate.run(["--config", config_file, "--force"])
+              end)
+            end)
+          end)
+
+        assert stderr =~ "clear text" == warns?
+        assert stderr =~ "base_url:" == warns?
+
+        client = File.read!(Path.join(temp_dir, "lib/test_api/client.ex"))
+        assert client =~ "@default_base_url #{inspect(url)}"
+      end
+    end
+
     test "generates client without default base URL when not in config", %{temp_dir: temp_dir} do
       # Create a spec without servers
       spec_file = Path.join(temp_dir, "spec_no_servers.json")

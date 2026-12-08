@@ -80,6 +80,10 @@ defmodule Mix.Tasks.Portico.Generate do
       # Load config and extract module/spec info
       config = load_full_config(opts[:config])
 
+      if warning = Portico.Helpers.base_url_warning(config["base_url"]) do
+        Mix.shell().error(warning)
+      end
+
       opts
       |> Keyword.put(:module, config["spec_info"]["module"])
       |> Keyword.put(:spec, config["spec_info"]["source"])
