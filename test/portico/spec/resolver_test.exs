@@ -220,6 +220,194 @@ defmodule Portico.Spec.ResolverTest do
     end
   end
 
+  describe "refs used many times" do
+    # Resolves in another process so a slow resolve fails fast. Only what
+    # `extract` returns comes back, since copying the resolved spec between
+    # processes would expand every shared ref.
+    defp resolve_within(spec, ms, extract) do
+      task = Task.async(fn -> spec |> Resolver.resolve() |> extract.() end)
+
+      case Task.yield(task, ms) || Task.shutdown(task, :brutal_kill) do
+        {:ok, result} -> result
+        _ -> flunk("resolving took longer than #{ms} ms")
+      end
+    end
+
+    # Each level is 101 keys that all point at the next level, so expanding
+    # every ref separately grows 101 times per level
+    defp fan_out(depth, extra \\ %{}) do
+      schemas =
+        Map.new(1..depth, fn level ->
+          next =
+            if level == depth,
+              do: %{"type" => "string"},
+              else: %{"$ref" => "#/components/schemas/L#{level + 1}"}
+
+          {"L#{level}", Map.merge(Map.new(1..101, &{"k#{&1}", next}), extra)}
+        end)
+
+      %{
+        "paths" => %{"/a" => %{"schema" => %{"$ref" => "#/components/schemas/L1"}}},
+        "components" => %{"schemas" => schemas}
+      }
+    end
+
+    test "resolves refs that fan out at every level" do
+      leaf = ["paths", "/a", "schema" | List.duplicate("k1", 8)]
+
+      assert resolve_within(fan_out(8), 2_000, &get_in(&1, leaf)) == %{"type" => "string"}
+    end
+
+    test "reuses refs resolved inside a cycle" do
+      spec = fan_out(8, %{"up" => %{"$ref" => "#/components/schemas/L1"}})
+      leaf = ["paths", "/a", "schema" | List.duplicate("k1", 8)]
+      # L1 again, inside L2, where its own ref back to L1 closes the cycle
+      up = ["paths", "/a", "schema", "k1", "up", "up"]
+
+      assert resolve_within(spec, 2_000, &{get_in(&1, leaf), get_in(&1, up)}) ==
+               {%{"type" => "string"}, %{"$ref" => "#/components/schemas/L1"}}
+    end
+
+    test "resolves refs into a ref target without expanding it again" do
+      # Refs to x/n, x/n/n, x/n/n/n, ... each cover the rest of the chain
+      leaf = Map.new(1..50_000, &{"k#{&1}", %{"$ref" => "#/components/value"}})
+      chain = Enum.reduce(1..300, leaf, fn _, inner -> %{"n" => inner} end)
+
+      refs =
+        for depth <- 1..300, do: %{"$ref" => "#/components/x#{String.duplicate("/n", depth)}"}
+
+      spec = %{
+        "paths" => %{"/a" => %{"refs" => refs}},
+        "components" => %{"x" => chain, "value" => %{"type" => "string"}}
+      }
+
+      last_leaf = &(&1["paths"]["/a"]["refs"] |> List.last() |> Map.get("k1"))
+      assert resolve_within(spec, 2_000, last_leaf) == %{"type" => "string"}
+    end
+
+    test "leaves a ref to a parent of the target being expanded" do
+      spec = %{
+        "paths" => %{"/a" => %{"schema" => %{"$ref" => "#/components/schemas/A"}}},
+        "components" => %{
+          "parameters" => %{"P" => %{"schema" => %{"$ref" => "#/components/schemas/A"}}},
+          "schemas" => %{
+            "A" => %{"properties" => %{"all" => %{"$ref" => "#/components/schemas"}}}
+          }
+        }
+      }
+
+      resolved = Resolver.resolve(spec)
+
+      assert resolved["paths"]["/a"]["schema"]["properties"]["all"]["A"]["properties"]["all"] ==
+               %{"$ref" => "#/components/schemas"}
+    end
+
+    test "resolves a recursive schema's properties whichever schema is reached first" do
+      spec = %{
+        "paths" => %{"/a" => %{"schema" => %{"$ref" => "#/components/schemas/Node"}}},
+        "components" => %{
+          "schemas" => %{
+            "List" => %{"type" => "array", "items" => %{"$ref" => "#/components/schemas/Node"}},
+            "Node" => %{
+              "type" => "object",
+              "properties" => %{"children" => %{"$ref" => "#/components/schemas/List"}}
+            }
+          }
+        }
+      }
+
+      schema = Resolver.resolve(spec)["paths"]["/a"]["schema"]
+
+      assert schema["properties"]["children"]["type"] == "array"
+    end
+
+    test "keeps a path item reached through a ref that points back at all paths" do
+      widgets = %{"get" => %{"responses" => %{}}, "x-paths" => %{"$ref" => "#/paths"}}
+
+      spec = %{
+        "paths" => %{"/widgets" => %{"$ref" => "#/components/pathItems/Widgets"}},
+        "components" => %{"pathItems" => %{"Widgets" => widgets}}
+      }
+
+      assert %{"get" => _} = Resolver.resolve(spec)["paths"]["/widgets"]
+    end
+
+    test "resolves a ref to a target inside a $ref's siblings" do
+      limit = %{
+        "name" => "limit",
+        "in" => "query",
+        "schema" => %{
+          "$ref" => "#/components/schemas/Int",
+          "x-item" => %{
+            "get" => %{"parameters" => [%{"$ref" => "#/components/parameters/Limit"}]}
+          }
+        }
+      }
+
+      spec = %{
+        "paths" => %{
+          "/widgets" => %{"$ref" => "#/components/parameters/Limit/schema/x-item"}
+        },
+        "components" => %{
+          "parameters" => %{"Limit" => limit},
+          "schemas" => %{"Int" => %{"type" => "integer"}}
+        }
+      }
+
+      assert [%{"name" => "limit", "schema" => %{"type" => "integer"}}] =
+               Resolver.resolve(spec)["paths"]["/widgets"]["get"]["parameters"]
+    end
+
+    test "keeps a path's content when a ref inside it points at all paths" do
+      widgets = %{
+        "post" => %{"responses" => %{}},
+        "x-paths" => %{"$ref" => "#/paths"}
+      }
+
+      spec = %{
+        "paths" => %{"/widgets" => widgets},
+        "components" => %{"x-widget" => %{"$ref" => "#/paths/~1widgets"}}
+      }
+
+      assert %{"post" => _} = Resolver.resolve(spec)["paths"]["/widgets"]
+    end
+
+    test "resolves an alias to a schema even when first reached inside that schema" do
+      spec = %{
+        "paths" => %{"/a" => %{"schema" => %{"$ref" => "#/components/schemas/B"}}},
+        "components" => %{
+          "schemas" => %{
+            "A" => %{
+              "type" => "object",
+              "properties" => %{"b" => %{"$ref" => "#/components/schemas/B"}}
+            },
+            "B" => %{"$ref" => "#/components/schemas/A"}
+          }
+        }
+      }
+
+      schema = Resolver.resolve(spec)["paths"]["/a"]["schema"]
+
+      assert schema["type"] == "object"
+      assert schema["properties"]["b"]["type"] == "object"
+    end
+
+    test "ignores refs that point nowhere in data it never resolves" do
+      bogus = "#/" <> String.duplicate("nowhere/", 500_000)
+      example = %{"value" => %{"$ref" => bogus}}
+
+      spec = %{
+        "paths" => %{
+          "/a" => %{"schema" => %{"$ref" => "#/components/value", "examples" => [example]}}
+        },
+        "components" => %{"value" => %{"type" => "string"}}
+      }
+
+      assert resolve_within(spec, 200, &get_in(&1, ["paths", "/a", "schema"])) ==
+               %{"type" => "string"}
+    end
+  end
+
   describe "error handling" do
     test "raises error for missing reference" do
       spec = %{
