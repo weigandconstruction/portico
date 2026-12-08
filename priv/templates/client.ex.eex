@@ -41,7 +41,8 @@ defmodule <%= @module %>.Client do
 
   defmodule TransportError do
     @moduledoc """
-    Represents a transport-level error (network, timeout, DNS, etc.).
+    Represents a transport-level error (network, timeout, DNS, etc.). The
+    `Req.TransportError` it wraps is in `reason`.
     """
     defexception [:reason, :message]
 
@@ -50,12 +51,14 @@ defmodule <%= @module %>.Client do
             message: String.t()
           }
 
-    def exception(reason) do
+    def exception(%Req.TransportError{} = reason) do
       %__MODULE__{
         reason: reason,
-        message: "Transport error: #{inspect(reason)}"
+        message: "Transport error: #{Exception.message(reason)}"
       }
     end
+
+    def exception(reason), do: %__MODULE__{reason: reason, message: "Transport error"}
   end
 
 <%= if @base_url do %>  @default_base_url <%= inspect(@base_url) %>
@@ -252,7 +255,13 @@ defmodule <%= @module %>.Client do
 
   Returns `{:ok, body}` on success (2xx status codes), or `{:ok, %Req.Response{}}`
   for a client created with `return: :response`. Returns `{:error, exception}`
-  on failure; an `HTTPError` includes the response headers.
+  on failure:
+
+    * `HTTPError` for any other status, with the response body and headers
+    * `TransportError` when the connection fails, such as a timeout or a
+      refused connection
+    * any other exception from Req as is, such as a `Jason.DecodeError` for a
+      response body that isn't valid JSON, whatever the response status
 
   ## Examples
 
@@ -264,6 +273,7 @@ defmodule <%= @module %>.Client do
         {:ok, body} -> handle_success(body)
         {:error, %HTTPError{status: 404}} -> handle_not_found()
         {:error, %TransportError{}} -> handle_network_error()
+        {:error, exception} -> handle_error(Exception.message(exception))
       end
 
   """
@@ -285,8 +295,10 @@ defmodule <%= @module %>.Client do
       {:error, %Req.TransportError{} = error} ->
         {:error, TransportError.exception(error)}
 
-      {:error, error} ->
-        {:error, TransportError.exception(error)}
+      # Returned as is: some, like Jason.DecodeError, hold the response body,
+      # which inspecting them into a TransportError message would copy
+      {:error, exception} ->
+        {:error, exception}
     end
   end
 

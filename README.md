@@ -153,7 +153,7 @@ client = MyAPI.Client.new(base_url: "https://api.example.com", auth: {:bearer, "
 # Make API calls using generated modules
 case MyAPI.Users.get_user(client, "user123") do
   {:ok, user} -> IO.inspect(user)
-  {:error, exception} -> IO.puts("Error: #{exception.message}")
+  {:error, exception} -> IO.puts("Error: #{Exception.message(exception)}")
 end
 
 # Need response headers, e.g. for pagination? Get the whole Req.Response instead
@@ -163,6 +163,11 @@ client = MyAPI.Client.new(auth: {:bearer, "token"}, return: :response)
 # HTTP errors always include the response headers
 {:error, %MyAPI.Client.HTTPError{status: 429, headers: %{"retry-after" => [seconds]}}} =
   MyAPI.Users.list_users(client)
+
+# A failed connection (timeout, refused connection) is a TransportError. Any
+# other Req error, like a Jason.DecodeError for a body that isn't valid JSON,
+# comes back as is
+{:error, %MyAPI.Client.TransportError{}} = MyAPI.Users.list_users(client)
 
 # All Req options are supported
 client = MyAPI.Client.new(
