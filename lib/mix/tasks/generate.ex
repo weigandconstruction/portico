@@ -170,6 +170,8 @@ defmodule Mix.Tasks.Portico.Generate do
   defp generate_api_modules(spec, opts, tag_filters) do
     # Group operations by tags
     grouped_operations = Portico.Helpers.group_operations_by_tag(spec.paths)
+    # Named from the whole spec, so generating only some tags writes the same files
+    module_files = module_files(Map.keys(grouped_operations))
 
     # Filter operations by tags if filters are provided
     filtered_operations =
@@ -181,7 +183,7 @@ defmodule Mix.Tasks.Portico.Generate do
       end
 
     filtered_operations
-    |> Enum.group_by(fn {tag, _} -> module_file(tag) end)
+    |> Enum.group_by(fn {tag, _} -> Map.fetch!(module_files, tag) end)
     |> Enum.sort()
     |> Enum.each(fn {{filename, module_name}, tag_groups} ->
       generate_api_module(filename, module_name, tag_groups, opts)
@@ -192,6 +194,7 @@ defmodule Mix.Tasks.Portico.Generate do
   # their operations go into one module instead of overwriting each other
   defp generate_api_module(filename, module_name, tag_groups, opts) do
     tags = tag_groups |> Enum.map(&elem(&1, 0)) |> Enum.sort()
+    report_renamed(tags, module_name)
 
     if length(tags) > 1 do
       Mix.shell().info(
@@ -231,6 +234,70 @@ defmodule Mix.Tasks.Portico.Generate do
 
   defp module_file(tag) do
     {Portico.Helpers.tag_to_filename(tag), Portico.Helpers.tag_to_module_name(tag)}
+  end
+
+  # {filename, module name} for each tag (or untagged path). <Module>.Client is
+  # the generated client, and an alias has to be ASCII and start with a letter,
+  # so a tag whose module name is Client or isn't an alias gets a module and
+  # file name nothing else uses: ClientApi, or one derived from the tag, so
+  # different tags don't end up in one module. Names are handed out in sorted
+  # order, so they don't depend on map order.
+  defp module_files(keys) do
+    {usable, unusable} =
+      keys
+      |> Enum.map(&{&1, module_file(&1)})
+      |> Enum.split_with(fn {_, {_, module}} -> usable_module?(module) end)
+
+    taken = MapSet.new(Enum.flat_map(usable, fn {_, {file, module}} -> [file, module] end))
+
+    {renamed, _taken} =
+      unusable
+      |> Enum.group_by(
+        fn
+          {_, {_, "Client"}} -> {"ClientApi", :client}
+          {key, _} -> {fallback_module_name(key), key}
+        end,
+        &elem(&1, 0)
+      )
+      |> Enum.sort()
+      |> Enum.flat_map_reduce(taken, fn {{name, _}, keys}, taken ->
+        module = free_module_name(name, taken)
+        file = Macro.underscore(module)
+        {Enum.map(keys, &{&1, {file, module}}), taken |> MapSet.put(file) |> MapSet.put(module)}
+      end)
+
+    Map.new(usable ++ renamed)
+  end
+
+  defp report_renamed([tag | _] = tags, module_name) do
+    reason =
+      case module_file(tag) do
+        {_, ^module_name} -> nil
+        {_, "Client"} -> "would clash with the generated Client module"
+        _ -> "can't be used as a module name"
+      end
+
+    if reason do
+      Mix.shell().info(
+        "#{Enum.map_join(tags, ", ", &inspect/1)} #{reason}, so it's generated as #{module_name}"
+      )
+    end
+  end
+
+  defp usable_module?(module), do: module != "Client" and module =~ ~r/\A[A-Z][A-Za-z0-9_]*\z/
+
+  defp fallback_module_name("/" <> _ = path), do: "Path" <> short_hash(path)
+  defp fallback_module_name(tag), do: "Tag" <> short_hash(tag)
+
+  defp short_hash(text),
+    do: Base.encode16(<<:erlang.phash2(text, 4_294_967_296)::32>>, case: :lower)
+
+  defp free_module_name(name, taken, n \\ 1) do
+    candidate = if n == 1, do: name, else: "#{name}#{n}"
+
+    if MapSet.member?(taken, candidate) or MapSet.member?(taken, Macro.underscore(candidate)),
+      do: free_module_name(name, taken, n + 1),
+      else: candidate
   end
 
   defp generator_opts(opts), do: [force: opts[:force] == true, quiet: opts[:quiet] == true]

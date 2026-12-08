@@ -538,6 +538,34 @@ defmodule Mix.Tasks.Portico.GenerateTest do
         assert content =~ "defmodule TestAPI.QualitySafetyPunchList"
       end)
     end
+
+    test "names tags whose fallback names collide the same however many other tags there are",
+         %{temp_dir: temp_dir} do
+      # Both hash to the same fallback name, Tagd23a1f51
+      colliding = ["!!?!?!??!!?!!?!!", "!?!??!!!??!!!?!!!?"]
+      others = for i <- 1..35, do: "tag#{i}"
+      spec_file = Path.join(temp_dir, "colliding.json")
+
+      for tags <- [colliding, colliding ++ others] do
+        paths =
+          tags
+          |> Enum.with_index()
+          |> Map.new(fn {tag, i} -> {"/p#{i}", %{"get" => %{"tags" => [tag]}}} end)
+
+        File.write!(spec_file, Jason.encode!(%{"openapi" => "3.0.0", "paths" => paths}))
+
+        File.cd!(temp_dir, fn ->
+          File.rm_rf!("lib")
+
+          capture_io(fn ->
+            Mix.Tasks.Portico.Generate.run(["--module", "TestAPI", "--spec", spec_file])
+          end)
+
+          assert File.read!("lib/test_api/api/tagd23a1f51.ex") =~ "def get_p0(client"
+          assert File.read!("lib/test_api/api/tagd23a1f512.ex") =~ "def get_p1(client"
+        end)
+      end
+    end
   end
 
   describe "fallback behavior" do
@@ -707,6 +735,25 @@ defmodule Mix.Tasks.Portico.GenerateTest do
         assert users_content =~ "def get_multi_tag_op(client"
         assert users_content =~ "def get_single_tag_op(client"
         refute users_content =~ "def get_different_tag_op(client"
+      end)
+    end
+
+    test "gives a renamed tag the same file with --tag as without", %{temp_dir: temp_dir} do
+      paths = %{
+        "/a" => %{"get" => %{"tags" => ["Client"]}},
+        "/b" => %{"get" => %{"tags" => ["client-api"]}}
+      }
+
+      spec_file = Path.join(temp_dir, "client_tag.json")
+      File.write!(spec_file, Jason.encode!(%{"openapi" => "3.0.0", "paths" => paths}))
+      args = ["--module", "TestAPI", "--spec", spec_file, "--force"]
+
+      File.cd!(temp_dir, fn ->
+        capture_io(fn -> Mix.Tasks.Portico.Generate.run(args) end)
+        capture_io(fn -> Mix.Tasks.Portico.Generate.run(args ++ ["--tag", "Client"]) end)
+
+        assert File.read!("lib/test_api/api/client_api.ex") =~ "def get_b(client"
+        assert File.read!("lib/test_api/api/client_api2.ex") =~ "def get_a(client"
       end)
     end
   end

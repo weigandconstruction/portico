@@ -283,12 +283,27 @@ defmodule Portico.Helpers do
       not param.explode
   end
 
+  # One pass over the spec's path that escapes the text between placeholders,
+  # so a name with " or \ in it still matches and a later name can't match an
+  # interpolation that's already been put in. The first parameter with a name
+  # wins, and of placeholders starting at the same place, the longest.
   defp interpolate_path(path, parameters, wrap) do
-    path_params = Enum.filter(parameters, &(&1.in == "path"))
+    interpolations =
+      parameters
+      |> Enum.filter(&(&1.in == "path"))
+      |> Enum.reverse()
+      |> Map.new(&{"{#{&1.name}}", "\#{#{wrap.(&1.internal_name)}}"})
 
-    Enum.reduce(path_params, escape_string(path), fn param, acc ->
-      String.replace(acc, "{#{param.name}}", "\#{#{wrap.(param.internal_name)}}")
-    end)
+    matches =
+      if interpolations == %{}, do: [], else: :binary.matches(path, Map.keys(interpolations))
+
+    {parts, from} =
+      Enum.map_reduce(matches, 0, fn {start, length}, from ->
+        text = binary_part(path, from, start - from)
+        {[escape_string(text), interpolations[binary_part(path, start, length)]], start + length}
+      end)
+
+    IO.iodata_to_binary([parts, escape_string(binary_part(path, from, byte_size(path) - from))])
   end
 
   @doc """
@@ -322,7 +337,9 @@ defmodule Portico.Helpers do
   Combines path-level and operation-level parameters. An operation-level
   parameter with the same name and location replaces the path-level one (as
   OpenAPI specifies) but keeps its position, and anything left with a
-  duplicate internal_name is dropped.
+  duplicate internal_name is dropped. A required parameter named like one of
+  the generated function's own arguments (`client`, `body`, `opts`) gets a
+  `_` suffix on its internal_name.
 
   ## Examples:
 
@@ -340,6 +357,30 @@ defmodule Portico.Helpers do
     |> Enum.map(&Map.get(overrides, {&1.name, &1.in}, &1))
     |> Kernel.++(operation.parameters)
     |> Enum.uniq_by(& &1.internal_name)
+    |> rename_argument_clashes(operation)
+  end
+
+  # Required parameters are positional arguments next to client, body, and
+  # opts. Optional ones are read from opts by name, so they can't clash.
+  defp rename_argument_clashes(params, operation) do
+    arguments =
+      ["client"] ++
+        if(has_request_body?(operation), do: ["body"], else: []) ++
+        if(Enum.any?(params, &(not &1.required)), do: ["opts"], else: [])
+
+    taken = MapSet.new(arguments ++ Enum.map(params, & &1.internal_name))
+
+    Enum.map(params, fn param ->
+      if param.required and param.internal_name in arguments do
+        %{param | internal_name: free_argument_name(param.internal_name <> "_", taken)}
+      else
+        param
+      end
+    end)
+  end
+
+  defp free_argument_name(name, taken) do
+    if MapSet.member?(taken, name), do: free_argument_name(name <> "_", taken), else: name
   end
 
   @doc """

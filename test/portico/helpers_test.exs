@@ -469,6 +469,13 @@ defmodule Portico.HelpersTest do
       result = Helpers.interpolated_path_with_params(path, params)
       assert result == "/quantity-item-allocations/\#{allocation_id}/status-change"
     end
+
+    test "handles a very long parameter name" do
+      name = "id" <> String.duplicate("-", 40_000)
+      params = [%Parameter{name: name, internal_name: "id", in: "path"}]
+
+      assert Helpers.interpolated_path_with_params("/items/{#{name}}", params) == "/items/\#{id}"
+    end
   end
 
   describe "schema_to_typespec/1" do
