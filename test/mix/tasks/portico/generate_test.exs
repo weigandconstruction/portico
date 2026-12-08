@@ -103,6 +103,65 @@ defmodule Mix.Tasks.Portico.GenerateTest do
                    end
     end
 
+    test "rejects a module name that isn't an Elixir alias before reading the spec", %{
+      temp_dir: temp_dir
+    } do
+      invalid = [
+        "../../escaped/Poc5",
+        "Poc6.X do\nend\nIO.puts(:pwned)\ndefmodule Poc6",
+        "my_api",
+        "My API",
+        "My..API",
+        "MyAPI.",
+        "Élan",
+        ""
+      ]
+
+      File.cd!(temp_dir, fn ->
+        for module <- invalid do
+          message = ~r/--module must be an Elixir module name.*#{Regex.escape(inspect(module))}/s
+          args = ["--module", module, "--spec", "missing.json"]
+          assert_raise Mix.Error, message, fn -> Mix.Tasks.Portico.Generate.run(args) end
+        end
+
+        assert File.ls!() == ["test_spec.json"]
+      end)
+    end
+
+    test "rejects a config module name that isn't an Elixir alias", %{temp_dir: temp_dir} do
+      config_file = Path.join(temp_dir, "config.json")
+
+      for module <- ["../escaped/Evil", nil, 42] do
+        File.write!(
+          config_file,
+          Jason.encode!(%{
+            "spec_info" => %{"source" => "missing.json", "module" => module},
+            "tags" => []
+          })
+        )
+
+        message = ~r/spec_info.module in .*config.json must be an Elixir module/
+
+        File.cd!(temp_dir, fn ->
+          assert_raise Mix.Error, message, fn ->
+            Mix.Tasks.Portico.Generate.run(["--config", config_file])
+          end
+
+          refute File.exists?("lib")
+        end)
+      end
+    end
+
+    test "accepts dotted module names", %{temp_dir: temp_dir, spec_file: spec_file} do
+      File.cd!(temp_dir, fn ->
+        capture_io(fn ->
+          Mix.Tasks.Portico.Generate.run(["--module", "MyApp.API_v2", "--spec", spec_file])
+        end)
+
+        assert File.read!("lib/my_app/api_v2/client.ex") =~ "defmodule MyApp.API_v2.Client do"
+      end)
+    end
+
     test "processes module name correctly", %{temp_dir: temp_dir, spec_file: spec_file} do
       File.cd!(temp_dir, fn ->
         capture_io(fn ->
