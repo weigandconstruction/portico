@@ -162,7 +162,7 @@ defmodule Mix.Tasks.Portico.GenerateTest do
 
         client = File.read!("lib/test_api/client.ex")
         refute client =~ "Spec version"
-        assert client =~ "  * Spec: #{spec_file}\n  * Portico: "
+        assert client =~ "  * Spec: #{spec_file}\n  * Spec SHA-256: "
       end)
     end
 

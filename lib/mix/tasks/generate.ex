@@ -118,6 +118,7 @@ defmodule Mix.Tasks.Portico.Generate do
     client_opts =
       opts
       |> Keyword.put(:spec_info, spec.info || %{})
+      |> Keyword.put(:spec_sha256, spec.sha256)
       |> Keyword.put(:portico_ref, portico_ref())
       |> Keyword.put(:generated_on, Date.to_iso8601(Date.utc_today()))
 

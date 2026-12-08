@@ -19,6 +19,14 @@ defmodule PorticoTest do
       assert %Portico.Spec{version: "3.1.0", paths: []} = Portico.parse!(path)
     end
 
+    test "records the SHA-256 of the spec's raw content", %{dir: dir} do
+      content = ~s({"openapi": "3.1.0", "info": {}, "paths": {}})
+      path = write!(dir, "spec.json", content)
+      sha256 = :sha256 |> :crypto.hash(content) |> Base.encode16(case: :lower)
+
+      assert %Portico.Spec{sha256: ^sha256} = Portico.parse!(path)
+    end
+
     test "rejects content that isn't a spec, like a 404 page parsed as YAML", %{dir: dir} do
       path = write!(dir, "spec.yaml", "404: Not Found")
 

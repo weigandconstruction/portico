@@ -75,12 +75,15 @@ defmodule Portico do
     |> do_parse!()
   end
 
-  defp do_parse!(content) do
-    content
-    |> parse_content()
-    |> validate_openapi!()
-    |> Portico.Spec.Resolver.resolve()
-    |> Portico.Spec.parse()
+  defp do_parse!({raw, _content_type} = content) do
+    spec =
+      content
+      |> parse_content()
+      |> validate_openapi!()
+      |> Portico.Spec.Resolver.resolve()
+      |> Portico.Spec.parse()
+
+    %{spec | sha256: :sha256 |> :crypto.hash(raw) |> Base.encode16(case: :lower)}
   end
 
   defp path_to_content_type(path) do
