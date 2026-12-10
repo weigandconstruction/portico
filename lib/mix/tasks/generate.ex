@@ -79,6 +79,7 @@ defmodule Mix.Tasks.Portico.Generate do
 
       # Load config and extract module/spec info
       config = load_full_config(opts[:config])
+      validate_module_name!(config["spec_info"]["module"], "spec_info.module in #{opts[:config]}")
 
       if warning = Portico.Helpers.base_url_warning(config["base_url"]) do
         Mix.shell().error(warning)
@@ -94,8 +95,19 @@ defmodule Mix.Tasks.Portico.Generate do
       # Traditional usage - require module and spec
       opts[:module] || raise "You must provide a name for the API client using --module"
       opts[:spec] || raise "You must provide a spec using --spec"
+      validate_module_name!(opts[:module], "--module")
 
       Keyword.put(opts, :name, Macro.underscore(opts[:module]))
+    end
+  end
+
+  # The name goes into generated code and the output path, so anything but a
+  # plain alias could inject code or write outside lib/
+  defp validate_module_name!(module, source) do
+    unless is_binary(module) and module =~ ~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/ do
+      Mix.raise(
+        "#{source} must be an Elixir module name like MyAPI or MyApp.API, got: #{inspect(module)}"
+      )
     end
   end
 

@@ -240,8 +240,12 @@ defmodule Mix.Tasks.Portico.ConfigTest do
         {"my-dashed-api", "MyDashedApi"},
         {"API_with_underscores", "ApiWithUnderscores"},
         {"API v2.0 (Beta)", "ApiV20Beta"},
-        {"123 Numbers First", "123NumbersFirst"},
-        {"   Spaces   Everywhere   ", "SpacesEverywhere"}
+        {"123 Numbers First", "N123NumbersFirst"},
+        {"   Spaces   Everywhere   ", "SpacesEverywhere"},
+        {"日本語", "Api"},
+        {"Café API", "CafApi"},
+        {"Form\fFeed", "FormFeed"},
+        {"!!!", "Api"}
       ]
 
       for {title, expected_module} <- test_cases do

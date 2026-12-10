@@ -113,15 +113,22 @@ defmodule Mix.Tasks.Portico.Config do
       title
       # Replace dashes and underscores with spaces for proper word splitting
       |> String.replace(~r/[-_]/, " ")
-      # Remove other special characters
-      |> String.replace(~r/[^\w\s]/, "")
+      # Remove other special characters. The classes are spelled out because
+      # \w and \s match some non-ASCII bytes before OTP 28, which left invalid
+      # UTF-8 behind
+      |> String.replace(~r/[^A-Za-z0-9 \t\n\r\f\x0B]/, "")
       # Split on whitespace
-      |> String.split(~r/\s+/)
+      |> String.split(~r/[ \t\n\r\f\x0B]+/)
       # Capitalize each word
       |> Enum.map(&String.capitalize/1)
       # Join together
       |> Enum.join()
 
-    name
+    # portico.generate only accepts names that are aliases
+    case name do
+      "" -> "Api"
+      <<digit, _::binary>> when digit in ?0..?9 -> "N" <> name
+      name -> name
+    end
   end
 end
