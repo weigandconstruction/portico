@@ -78,6 +78,53 @@ defmodule Portico.Helpers do
   end
 
   @doc """
+  A warning for a base URL that a generated client shouldn't default to, or
+  nil when it's an absolute `https://` URL. Local and test servers are fine to
+  use, so this is a warning and not an error.
+
+  ## Examples:
+
+      iex> Portico.Helpers.base_url_warning("https://api.example.com/v1")
+      nil
+
+      iex> Portico.Helpers.base_url_warning("http://api.example.com") =~ "clear text"
+      true
+
+      iex> Portico.Helpers.base_url_warning("http://alice:secret@api.example.com") =~ "secret"
+      false
+
+  """
+  @spec base_url_warning(String.t() | nil) :: String.t() | nil
+  def base_url_warning(url) when is_binary(url) do
+    uri = URI.parse(url)
+
+    problem =
+      cond do
+        String.contains?(url, "{") ->
+          "has server variables that aren't filled in, so it can't be used as is"
+
+        uri.scheme == "http" ->
+          "uses http://, so requests and their credentials are sent in clear text"
+
+        uri.scheme != "https" or uri.host in [nil, ""] ->
+          "isn't an absolute https:// URL, so it can't be used as is"
+
+        true ->
+          nil
+      end
+
+    # Userinfo is a credential, and this goes to the terminal and CI logs
+    shown = if uri.userinfo, do: URI.to_string(%{uri | userinfo: "***"}), else: url
+
+    if problem do
+      "The default base URL #{inspect(shown)} #{problem}. " <>
+        "Pass base_url: to Client.new/1 to use a different one."
+    end
+  end
+
+  def base_url_warning(_url), do: nil
+
+  @doc """
   Converts a tag string into a module name by transforming it into CamelCase.
   Handles hierarchical tags (separated by / or -) and creates a valid Elixir module name.
   Removes special characters that are not valid in module names.

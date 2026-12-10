@@ -73,6 +73,10 @@ defmodule Mix.Tasks.Portico.Config do
     Mix.shell().info("Configuration file generated: #{output_file}")
     Mix.shell().info("Found #{length(config.tags)} unique tags")
     Mix.shell().info("Generated module name: #{config.spec_info.module}")
+
+    if warning = Portico.Helpers.base_url_warning(config.base_url) do
+      Mix.shell().error(warning)
+    end
   end
 
   defp extract_unique_tags(spec) do

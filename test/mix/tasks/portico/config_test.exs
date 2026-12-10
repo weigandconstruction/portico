@@ -187,6 +187,50 @@ defmodule Mix.Tasks.Portico.ConfigTest do
         assert config["base_url"] == "https://api.example.com/v1"
       end)
     end
+
+    test "warns about a base URL that isn't an absolute https URL, but still writes it", %{
+      temp_dir: temp_dir
+    } do
+      cases = [
+        {"http://api.example.com", "clear text"},
+        {"/api/v3", "isn't an absolute https:// URL"},
+        {"https://{region}.example.com", "server variables"}
+      ]
+
+      for {url, problem} <- cases do
+        spec = Map.put(@test_spec_without_servers, "servers", [%{"url" => url}])
+        spec_file = Path.join(temp_dir, "spec.json")
+        File.write!(spec_file, Jason.encode!(spec))
+
+        File.cd!(temp_dir, fn ->
+          stderr =
+            capture_io(:stderr, fn ->
+              capture_io(fn -> Mix.Tasks.Portico.Config.run(["--spec", spec_file]) end)
+            end)
+
+          assert stderr =~ inspect(url)
+          assert stderr =~ problem
+          assert stderr =~ "base_url:"
+
+          config = Jason.decode!(File.read!("portico.config.json"))
+          assert config["base_url"] == url
+        end)
+      end
+    end
+
+    test "doesn't warn about an https base URL", %{temp_dir: temp_dir} do
+      spec_file = Path.join(temp_dir, "spec.json")
+      File.write!(spec_file, Jason.encode!(@test_spec_with_servers))
+
+      File.cd!(temp_dir, fn ->
+        stderr =
+          capture_io(:stderr, fn ->
+            capture_io(fn -> Mix.Tasks.Portico.Config.run(["--spec", spec_file]) end)
+          end)
+
+        assert stderr == ""
+      end)
+    end
   end
 
   describe "module name generation" do
