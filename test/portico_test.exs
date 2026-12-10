@@ -52,6 +52,24 @@ defmodule PorticoTest do
       path = write!(dir, "spec.json", ~s({"openapi": "3.0.0", "info": {}}))
       assert_raise RuntimeError, ~r/no paths/, fn -> Portico.parse!(path) end
     end
+
+    test "rejects YAML whose aliases expand to too many nodes", %{dir: dir} do
+      # Each anchor lists the previous one ten times, so a few hundred bytes
+      # expand to over a million nodes
+      anchors =
+        for level <- 1..5 do
+          "  l#{level}: &l#{level}\n" <> String.duplicate("    - *l#{level - 1}\n", 10)
+        end
+
+      yaml =
+        "openapi: 3.0.0\npaths: {}\nx-anchors:\n  l0: &l0\n" <>
+          String.duplicate("    - x\n", 10) <> Enum.join(anchors)
+
+      path = write!(dir, "spec.yaml", yaml)
+
+      error = assert_raise YamlElixir.ParsingError, fn -> Portico.parse!(path) end
+      assert error.type == :max_nodes_exceeded
+    end
   end
 
   describe "Fetch.fetch/2" do

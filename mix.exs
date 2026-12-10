@@ -26,7 +26,7 @@ defmodule Portico.MixProject do
       # gets around the spec fetch size cap, and 1.10.2 has its later fixes.
       {:mint, "~> 1.10 and >= 1.10.2"},
       {:jason, "~> 1.4"},
-      {:yaml_elixir, "~> 2.11"},
+      {:yaml_elixir, "~> 2.13"},
       {:briefly, "~> 0.3", only: :test}
     ]
   end
