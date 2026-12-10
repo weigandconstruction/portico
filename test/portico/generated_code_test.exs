@@ -266,6 +266,44 @@ defmodule Portico.GeneratedCodeTest do
              }
     end
 
+    test "in required parameter names that match the function's own arguments gets a suffix", %{
+      dir: dir
+    } do
+      required = [
+        param("client", "path"),
+        param("body", "query", %{"required" => true}),
+        param("body_", "query", %{"required" => true}),
+        param("opts", "header", %{"required" => true}),
+        param("limit", "query")
+      ]
+
+      optional = [param("client", "path"), param("body", "query"), param("opts", "query")]
+      body = %{"content" => %{"application/json" => %{"schema" => %{"type" => "object"}}}}
+
+      root =
+        generate!(dir, %{
+          "/things/{client}" => %{
+            "post" => op(%{"parameters" => required, "requestBody" => body}),
+            "get" => op(%{"parameters" => optional})
+          }
+        })
+
+      {:ok, sent} =
+        call(root, Things, :post_things_client, ["c 1", "b", "b2", "o", %{x: 1}, [limit: 5]])
+
+      assert sent.url == "https://api.test/things/c%201?body=b&body_=b2&limit=5"
+      assert sent.headers["opts"] == ["o"]
+      assert Jason.decode!(sent.body) == %{"x" => 1}
+
+      doc = doc!(dir, Module.concat(root, Things), :post_things_client)
+      assert doc =~ "* `client_` - `string` (required)"
+      assert doc =~ "* `body__` - `string` (required)"
+      assert doc =~ "* `opts_` - `string` (required)"
+
+      {:ok, sent} = call(root, Things, :get_things_client, ["c", [body: "b", opts: "o"]])
+      assert sent.url == "https://api.test/things/c?body=b&opts=o"
+    end
+
     test "in paths that aren't identifiers still gives valid function and module names", %{
       dir: dir
     } do
@@ -355,6 +393,83 @@ defmodule Portico.GeneratedCodeTest do
 
       functions = Module.concat(root, Users).__info__(:functions)
       assert Enum.sort(Keyword.keys(functions)) == [:get_d, :get_users]
+    end
+
+    test "in a tag named Client gives it a module that doesn't clash with the client", %{
+      dir: dir
+    } do
+      Mix.shell(Mix.Shell.Process)
+      on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+
+      root =
+        generate!(dir, %{
+          "/a" => %{"get" => op(%{"tags" => ["Client"]})},
+          "/b" => %{"get" => op(%{"tags" => ["client-api"]})}
+        })
+
+      assert {:ok, %{url: "https://api.test/a"}} = call(root, ClientApi2, :get_a, [])
+      assert {:ok, %{url: "https://api.test/b"}} = call(root, ClientApi, :get_b, [])
+
+      assert_received {:mix_shell, :info,
+                       [
+                         ~s("Client" would clash with the generated Client module, so it's generated as ClientApi2)
+                       ]}
+    end
+
+    test "in tags and paths without ASCII letters or digits gives each its own module", %{
+      dir: dir
+    } do
+      Mix.shell(Mix.Shell.Process)
+      on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+
+      root =
+        generate!(dir, %{
+          "/a" => %{"get" => op(%{"tags" => ["日本語"]})},
+          "/b" => %{"get" => op(%{"tags" => ["!!!"]})},
+          "/c" => %{"get" => op(%{"tags" => ["???"]})},
+          "/日本語" => %{"get" => %{"responses" => %{"200" => %{"description" => "OK"}}}}
+        })
+
+      assert {:ok, %{url: "https://api.test/a"}} = call(root, Tag3c542bc1, :get_a, [])
+      assert {:ok, %{url: "https://api.test/b"}} = call(root, Tag48a1f99c, :get_b, [])
+      assert {:ok, %{url: "https://api.test/c"}} = call(root, Tagb0a61cb2, :get_c, [])
+      assert {:ok, _} = call(root, Pathff69d5e4, :get_日本語, [])
+
+      assert_received {:mix_shell, :info,
+                       [
+                         ~s("日本語" can't be used as a module name, so it's generated as Tag3c542bc1)
+                       ]}
+    end
+
+    test "in path parameter names with quotes, backslashes, or interpolation still fills them in",
+         %{dir: dir} do
+      params = [param(~S(a"b), "path"), param(~S(c\d), "path"), param(~S(#{e}), "path")]
+      hostile = [param(~S|"<>raise("injected")<>"|, "path")]
+      # The second name is what the first one is replaced with
+      lookalike = [param(~S(a"b), "path"), param("encode_path(a_b)", "path")]
+
+      root =
+        generate!(dir, %{
+          ~S(/things/{a"b}/{c\d}/{#{e}}) => %{"get" => op(%{"parameters" => params})},
+          ~S|/q"#{raise "injected"}/{"<>raise("injected")<>"}| => %{
+            "get" => op(%{"parameters" => hostile})
+          },
+          ~S|/x/{a"b}/{encode_path(a_b)}| => %{"get" => op(%{"parameters" => lookalike})}
+        })
+
+      {:ok, sent} = call(root, Things, :get_things_ab_c_d__e, ["1", "2", "3"])
+      assert sent.url == "https://api.test/things/1/2/3"
+
+      {:ok, sent} = call(root, Things, :get_x_ab_encode_patha_b, ["1", "2"])
+      assert sent.url == "https://api.test/x/1/2"
+
+      [hostile_function] =
+        for {name, 2} <- Module.concat(root, Things).__info__(:functions),
+            String.starts_with?(to_string(name), "get_q"),
+            do: name
+
+      {:ok, sent} = call(root, Things, hostile_function, ["9"])
+      assert sent.url == ~S(https://api.test/q"#{raise "injected"}/9)
     end
 
     test "with quotes in a path is sent as-is", %{dir: dir} do
