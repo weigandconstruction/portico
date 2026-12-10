@@ -15,7 +15,8 @@ defmodule <%= @module %>.Client do
 
   defmodule HTTPError do
     @moduledoc """
-    Represents an HTTP error response (4xx/5xx status codes).
+    Represents an HTTP error response (any non-2xx status, including a
+    redirect that wasn't followed).
     """
     defexception [:status, :body, :message, headers: %{}]
 
@@ -101,6 +102,19 @@ defmodule <%= @module %>.Client do
       client = <%= @module %>.Client.new(return: :response)
       {:ok, %Req.Response{headers: headers, body: body}} = <%= @module %>.Client.request(client, url: "/endpoint")
 
+  ## Redirects
+
+  Redirects aren't followed by default. When a redirect changes the scheme,
+  host, or port, Req drops the `authorization` header but still sends every
+  other header, including API keys passed as header parameters, so they can
+  end up on another server or go out over plain http. A 3xx response comes
+  back as `{:error, %HTTPError{}}` with its headers, so a redirect's target
+  is in `headers["location"]`. The exception is a 3xx whose body doesn't
+  decode as its content type, which returns the decode error instead. To
+  follow redirects, pass `redirect: true` here or in application config:
+
+      client = <%= @module %>.Client.new(redirect: true)
+
   ## Application Configuration
 
   You can set default options in your application config:
@@ -167,6 +181,22 @@ defmodule <%= @module %>.Client do
       )
       {:ok, %Req.Response{headers: headers, body: body}} = <%= @module %>.Client.request(client, url: "/endpoint")
 
+  ## Redirects
+
+  Redirects aren't followed by default. When a redirect changes the scheme,
+  host, or port, Req drops the `authorization` header but still sends every
+  other header, including API keys passed as header parameters, so they can
+  end up on another server or go out over plain http. A 3xx response comes
+  back as `{:error, %HTTPError{}}` with its headers, so a redirect's target
+  is in `headers["location"]`. The exception is a 3xx whose body doesn't
+  decode as its content type, which returns the decode error instead. To
+  follow redirects, pass `redirect: true` here or in application config:
+
+      client = <%= @module %>.Client.new(
+        base_url: "https://api.example.com",
+        redirect: true
+      )
+
   ## Application Configuration
 
   You can set default options in your application config:
@@ -202,7 +232,9 @@ defmodule <%= @module %>.Client do
     build(options)
   end<% end %>
 
-  # :return isn't a Req option, so it's kept in the request's private data
+  # :return isn't a Req option, so it's kept in the request's private data.
+  # Redirects are off unless asked for because Req forwards header
+  # parameters, such as API keys, to whatever host a redirect points at.
   defp build(options) do
     {return, options} = Keyword.pop(options, :return, :body)
 
@@ -211,6 +243,7 @@ defmodule <%= @module %>.Client do
     end
 
     options
+    |> Keyword.put_new(:redirect, false)
     |> Req.new()
     |> Req.Request.put_private(:portico_return, return)
   end
