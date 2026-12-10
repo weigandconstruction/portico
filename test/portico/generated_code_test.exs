@@ -273,6 +273,25 @@ defmodule Portico.GeneratedCodeTest do
       assert Module.concat(root, Things).__info__(:functions)[:get_c_d_e] == 1
     end
 
+    test "in a path that doesn't start with / fails generation", %{dir: dir} do
+      for path <- ["https://evil.test/steal", "evil.test/steal", ""] do
+        assert_raise RuntimeError, ~r/#{Regex.escape(inspect(path))}.*start with \//, fn ->
+          generate!(dir, %{"/things" => %{"get" => op()}, path => %{"get" => op()}})
+        end
+      end
+    end
+
+    test "in x- extension keys next to the paths generates nothing for them", %{dir: dir} do
+      root =
+        generate!(dir, %{
+          "/things" => %{"get" => op()},
+          "x-internal" => %{"get" => op()},
+          "x-note" => "not a path item"
+        })
+
+      assert Module.concat(root, Things).__info__(:functions) == [get_things: 1]
+    end
+
     test "in paths that only differ by - and _ gives each its own function", %{dir: dir} do
       root =
         generate!(dir, %{
