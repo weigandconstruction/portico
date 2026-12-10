@@ -587,6 +587,31 @@ defmodule Portico.GeneratedCodeTest do
       assert sent.url == "https://api.test/things/42/items"
     end
 
+    test "nothing for a path parameter that is nil, empty, or a dot segment", %{dir: dir} do
+      params = [param("id", "path", %{"required" => true})]
+      root = generate!(dir, %{"/things/{id}/items" => %{"get" => op(%{"parameters" => params})}})
+      things = Module.concat(root, Things)
+
+      adapter = fn request ->
+        send(self(), {:sent, URI.to_string(request.url)})
+        {request, Req.Response.new(status: 200)}
+      end
+
+      opts = [base_url: "https://api.test", adapter: adapter, retry: false]
+      client = Module.concat(root, Client).new(opts)
+
+      for value <- [nil, "", ".", "..", :..] do
+        assert_raise ArgumentError, ~r/path parameter can't be/, fn ->
+          things.get_things_id_items(client, value)
+        end
+
+        refute_received {:sent, _}
+      end
+
+      assert {:ok, _} = things.get_things_id_items(client, "...")
+      assert_received {:sent, "https://api.test/things/.../items"}
+    end
+
     test "a form body when that's the only content type", %{dir: dir} do
       root = generate!(dir, body_paths(["application/x-www-form-urlencoded"]))
       {:ok, sent} = call(root, Things, :post_things, [%{name: "a b", size: 1}])
