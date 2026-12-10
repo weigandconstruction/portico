@@ -8,7 +8,8 @@ defmodule <%= @module %>.Client do
 
   * Spec: <%= Portico.Helpers.escape_doc(@spec) %>
 <%= if @spec_info["version"] do %>  * Spec version: <%= Portico.Helpers.escape_doc(to_string(@spec_info["version"])) %>
-<% end %>  * Portico: <%= @portico_ref %>
+<% end %>  * Spec SHA-256: <%= @spec_sha256 %>
+  * Portico: <%= @portico_ref %>
   * Generated on: <%= @generated_on %>
   """
 

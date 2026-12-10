@@ -186,6 +186,16 @@ defmodule Portico.GeneratedCodeTest do
                call(root, Things, :get_things_id, ["7"])
     end
 
+    test "the SHA-256 of the spec in the client moduledoc", %{dir: dir} do
+      root = generate!(dir, %{"/things" => %{"get" => op()}})
+      spec = File.read!(Path.join(dir, "spec.json"))
+      sha256 = :sha256 |> :crypto.hash(spec) |> Base.encode16(case: :lower)
+
+      beam = Path.join([dir, "ebin", "#{Module.concat(root, Client)}.beam"])
+      {:docs_v1, _, _, _, %{"en" => moduledoc}, _, _} = Code.fetch_docs(beam)
+      assert moduledoc =~ "\n* Spec SHA-256: #{sha256}\n"
+    end
+
     test "a spec without an info version", %{dir: dir} do
       generate!(dir, %{"/things" => %{"get" => op()}}, info: %{"title" => "Test"})
     end

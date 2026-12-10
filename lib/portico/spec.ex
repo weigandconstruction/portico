@@ -14,11 +14,15 @@ defmodule Portico.Spec do
           components: map(),
           security: list(),
           tags: list(),
-          external_docs: map()
+          external_docs: map(),
+          sha256: String.t() | nil
         }
 
+  # `sha256` is the lowercase hex SHA-256 of the raw content `Portico.parse!/1`
+  # read, so a generated client records exactly which spec it came from
   defstruct [
     :version,
+    :sha256,
     info: %{},
     paths: [],
     servers: [],
