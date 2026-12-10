@@ -52,8 +52,14 @@ defmodule Mix.Tasks.Portico.Generate do
 
   @impl Mix.Task
   def run(args) do
-    # Start dependencies required for HTTP requests
+    # Start dependencies required for HTTP requests. app.start skips Portico
+    # and its dependencies when a project lists it with `runtime: false`.
     Mix.Task.run("app.start")
+
+    case Application.ensure_all_started(:portico) do
+      {:ok, _} -> :ok
+      {:error, {app, reason}} -> Mix.raise("Could not start #{app}: #{inspect(reason)}")
+    end
 
     {opts, _, _} =
       OptionParser.parse(args,
