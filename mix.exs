@@ -22,6 +22,9 @@ defmodule Portico.MixProject do
   defp deps do
     [
       {:req, "~> 0.6.1 or ~> 0.7.2"},
+      # Not used directly. Before 1.9.1 Mint buffers a whole HTTP/1 chunk, which
+      # gets around the spec fetch size cap, and 1.10.2 has its later fixes.
+      {:mint, "~> 1.10 and >= 1.10.2"},
       {:jason, "~> 1.4"},
       {:yaml_elixir, "~> 2.11"},
       {:briefly, "~> 0.3", only: :test}
