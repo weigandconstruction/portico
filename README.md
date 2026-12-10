@@ -182,6 +182,11 @@ client = MyAPI.Client.new(
 )
 ```
 
+Pass credentials with `auth:` when the API accepts them that way. Inspecting a client, as crash reports and logs do,
+masks `auth:` and the `authorization` header down to their first three characters but prints every other header value
+in full, so an API key set with `headers: [{"x-api-key", key}]` shows up in plain text. Req 0.6 doesn't mask every kind
+of `auth:` value; 0.7 does.
+
 ### Application Configuration
 
 You can optionally set default client options in your application config. This is especially useful for testing with mocks:

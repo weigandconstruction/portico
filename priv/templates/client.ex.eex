@@ -105,6 +105,15 @@ defmodule <%= @module %>.Client do
       client = <%= @module %>.Client.new(return: :response)
       {:ok, %Req.Response{headers: headers, body: body}} = <%= @module %>.Client.request(client, url: "/endpoint")
 
+  ## Credentials
+
+  Pass credentials with `auth:` when the API accepts them that way.
+  Inspecting the client, as crash reports and logs do, masks `auth:` and
+  the `authorization` header down to their first three characters but
+  prints every other header value in full, so an API key set with
+  `headers: [{"x-api-key", key}]` shows up in plain text. Req 0.6 doesn't
+  mask every kind of `auth:` value; 0.7 does.
+
   ## Redirects
 
   Redirects aren't followed by default. When a redirect changes the scheme,
@@ -183,6 +192,15 @@ defmodule <%= @module %>.Client do
         return: :response
       )
       {:ok, %Req.Response{headers: headers, body: body}} = <%= @module %>.Client.request(client, url: "/endpoint")
+
+  ## Credentials
+
+  Pass credentials with `auth:` when the API accepts them that way.
+  Inspecting the client, as crash reports and logs do, masks `auth:` and
+  the `authorization` header down to their first three characters but
+  prints every other header value in full, so an API key set with
+  `headers: [{"x-api-key", key}]` shows up in plain text. Req 0.6 doesn't
+  mask every kind of `auth:` value; 0.7 does.
 
   ## Redirects
 
