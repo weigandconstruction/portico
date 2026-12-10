@@ -518,6 +518,38 @@ defmodule Portico.GeneratedCodeTest do
       end
     end
 
+    test "a TransportError for a network failure, with a readable message", %{root: root} do
+      adapter = fn request -> {request, Req.TransportError.exception(reason: :econnrefused)} end
+      opts = [base_url: "https://api.test", adapter: adapter, retry: false]
+      client = Module.concat(root, Client).new(opts)
+
+      assert {:error, %{reason: %Req.TransportError{reason: :econnrefused}} = error} =
+               Module.concat(root, Things).get_things(client)
+
+      assert error.__struct__ == Module.concat([root, Client, TransportError])
+      assert Exception.message(error) == "Transport error: connection refused"
+
+      assert %{reason: :timeout, message: "Transport error"} =
+               Module.concat([root, Client, TransportError]).exception(:timeout)
+    end
+
+    test "a body that isn't valid JSON as the decode error, without the body in its message", %{
+      root: root
+    } do
+      adapter = fn request ->
+        response = Req.Response.new(status: 200, body: ~s({"ssn":"123-45-6789",))
+        {request, Req.Response.put_header(response, "content-type", "application/json")}
+      end
+
+      opts = [base_url: "https://api.test", adapter: adapter, retry: false]
+      client = Module.concat(root, Client).new(opts)
+
+      assert {:error, %Jason.DecodeError{} = error} =
+               Module.concat(root, Things).get_things(client)
+
+      refute Exception.message(error) =~ "123-45-6789"
+    end
+
     # The first request gets a 302 to another host, which answers 200
     defp redirect_client(root, client_opts) do
       adapter = fn request ->
