@@ -15,6 +15,8 @@ services:
 
     # Overrides default command so things don't shut down after the process ends.
     command: sleep infinity
+    # Docker's init runs as PID 1 and reaps orphaned processes, which `sleep` never does.
+    init: true
 
     # If you want add a non-root user to your Dockerfile, you can use the "remoteUser"
     # property in devcontainer.json to cause VS Code its sub-processes (terminals, tasks,
